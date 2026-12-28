@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Watt Meter Pro — Vivo T4 5G</title>
+  <style>
+    :root {
+      --bg: #09090b;
+      --card: #141418;
+      --border: #27272a;
+      --accent: #ef4444;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; padding: 14px; background: var(--bg); color: var(--text);
+      display: flex; justify-content: center;
+    }
+    .app { width: 100%; max-width: 430px; display: grid; gap: 12px; }
+    .top { display: flex; justify-content: space-between; align-items: center; }
+    .badge { font-size: 11px; color: var(--muted); background: var(--card); border: 1px solid var(--border); padding: 5px 10px; border-radius: 999px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 15px;
+    }
+    .dial-wrap { display: grid; place-items: center; position: relative; padding: 6px 0; }
+    .dial-center { position: absolute; text-align: center; }
+    .status { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
+    .watts { font-size: 46px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+    .subpct { font-size: 13px; color: var(--muted); margin-top: 5px; font-variant-numeric: tabular-nums; }
+    .eta-box {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      background: #0f1712; border: 1px solid #14532d; border-radius: 16px; padding: 12px 14px;
+    }
+    .eta-box.warn { background: #1f1113; border-color: #7f1d1d; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+    button {
+      border: 1px solid #3f3f46; background: #18181b; color: var(--text);
+      padding: 8px 12px; border-radius: 12px; font-size: 13px; cursor: pointer;
+    }
+    button.primary { background: var(--ok); border-color: var(--ok); color: #052e16; font-weight: 700; }
+    button.stop { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+    .chip.active { background: var(--accent); border-color: var(--accent); font-weight: 700; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .stat { background: #0e0e12; border: 1px solid #1f1f23; border-radius: 12px; padding: 9px 11px; }
+    .stat span { display: block; font-size: 11px; color: var(--muted); }
+    .stat strong { font-size: 15px; font-variant-numeric: tabular-nums; }
+    canvas { width: 100%; height: 110px; display: block; border-radius: 12px; background: #0c0c0f; }
+    .switch-row { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 13px; }
+    .log-list { display: grid; gap: 8px; margin-top: 10px; max-height: 190px; overflow-y: auto; }
+    .log-item {
+      background: #0e0e12; border: 1px solid #1f1f23; border-radius: 12px; padding: 9px 11px;
+      display: flex; justify-content: space-between; align-items: center; font-size: 12px;
+    }
+    .log-item small { color: var(--muted); display: block; margin-top: 2px; }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="top">
+      <strong>WATT METER <span style="color:#22c55e;">PRO</span></strong>
+      <span class="badge" id="sourceBadge">Vivo T4 5G · 7300 mAh · 90W</span>
+    </div>
+
+    <div class="card dial-wrap">
+      <canvas id="dial" width="260" height="260"></canvas>
+      <div class="dial-center">
+        <div class="status" id="statusLabel" style="color:#22c55e;">Ready</div>
+        <div class="watts" id="wattsVal">0.0 W</div>
+        <div class="subpct" id="pctVal">64.000% · 4,672 mAh</div>
+      </div>
+    </div>
+
+    <div class="eta-box" id="etaBox">
+      <div>
+        <div style="font-size:11px;color:#a1a1aa;">Estimated Full</div>
+        <strong id="etaText">-- min -- s</strong>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button id="toggleSim" class="primary">Simulate 90W</button>
+        <button id="testSound">Beep</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:12px;color:#a1a1aa;">Ring & vibrate when battery reaches</div>
+      <div class="row" id="ringChips">
+        <button class="chip active" data-target="0">Off</button>
+        <button class="chip" data-target="80">80%</button>
+        <button class="chip" data-target="90">90%</button>
+        <button class="chip" data-target="100">100%</button>
+      </div>
+      <div class="switch-row">
+        <span>Thermal warning (&ge; 42.5°C)</span>
+        <input type="checkbox" id="heatWarn" checked />
+      </div>
+      <div class="switch-row">
+        <span>Use live Battery API when plugged</span>
+        <input type="checkbox" id="liveSync" checked />
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font-size:12px;color:#a1a1aa;">Live Power Curve</span>
+        <span class="muted" id="sessionTimer">Session: 00:00</span>
+      </div>
+      <canvas id="curve" width="380" height="110"></canvas>
+      <div class="grid2">
+        <div class="stat"><span>Voltage</span><strong id="voltVal">4.12 V</strong></div>
+        <div class="stat"><span>Temperature</span><strong id="tempVal">34.2 °C</strong></div>
+        <div class="stat"><span>Peak Power</span><strong id="peakVal">0.0 W</strong></div>
+        <div class="stat"><span>Session Energy</span><strong id="whVal">0.00 Wh</strong></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:14px;">Past Charges</strong>
+        <div style="display:flex;gap:6px;">
+          <button id="exportBtn" style="padding:5px 9px;font-size:11px;">Export CSV</button>
+          <button id="clearLogs" style="padding:5px 9px;font-size:11px;">Clear</button>
+        </div>
+      </div>
+      <div class="log-list" id="logList">
+        <div class="muted">No saved sessions yet. Run Simulate 90W and stop to log one.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DESIGN_MAH = 7300;
+    const MAX_W = 90;
+    const STORAGE_KEY = "watt_meter_vivo_t4_logs_v1";
+
+    let sim = false, watts = 0, peak = 0, pct = 64.0, temp = 34.2, volt = 4.12, isChargingNative = false, targetRing = 0;
+    let alertedTarget = false, alertedHeat = false;
+    let sessionStart = null, startPct = pct, maxTemp = temp, energyWh = 0;
+    let history = Array(45).fill(0);
+    let audioCtx = null;
+
+    const dial = document.getElementById("dial").getContext("2d");
+    const curve = document.getElementById("curve").getContext("2d");
+
+    function playChime(isWarn = false) {
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = isWarn ? "sawtooth" : "sine";
+        osc.frequency.setValueAtTime(isWarn ? 620 : 880, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(isWarn ? 420 : 1320, audioCtx.currentTime + 0.18);
+        gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.35);
+        if (navigator.vibrate) navigator.vibrate(isWarn ? [200, 100, 200] : [150, 80, 150]);
+      } catch (_) {}
+    }
+
+    function getLogs() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); }
+      catch { return []; }
+    }
+
+    function saveSession() {
+      if (!sessionStart) return;
+      const secs = Math.max(1, Math.round((Date.now() - sessionStart) / 1000));
+      const logs = getLogs();
+      logs.unshift({
+        date: new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }),
+        fromPct: startPct.toFixed(1),
+        toPct: pct.toFixed(1),
+        peakW: peak.toFixed(1),
+        maxTemp: maxTemp.toFixed(1),
+        wh: energyWh.toFixed(2),
+        durationSec: secs
+      });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(logs.slice(0, 30)));
+      renderLogs();
+    }
+
+    function renderLogs() {
+      const logs = getLogs();
+      const el = document.getElementById("logList");
+      if (!logs.length) {
+        el.innerHTML = `<div class="muted">No saved sessions yet. Run Simulate 90W and stop to log one.</div>`;
+        return;
+      }
+      el.innerHTML = logs.map(l => `
+        <div class="log-item">
+          <div>
+            <strong>${l.fromPct}% → ${l.toPct}%</strong> · ${l.peakW} W peak
+            <small>${l.date} · ${Math.floor(l.durationSec / 60)}m ${l.durationSec % 60}s</small>
+          </div>
+          <div style="text-align:right;">
+            <strong>${l.wh} Wh</strong>
+            <small>${l.maxTemp}°C max</small>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function drawDial() {
+      dial.clearRect(0, 0, 260, 260);
+      const cx = 130, cy = 130, r = 104;
+      const ratio = Math.min(watts / MAX_W, 1);
+      const color = temp >= 42.5 ? "#ef4444" : (watts >= 55 ? "#22c55e" : "#f59e0b");
+
+      dial.beginPath();
+      dial.arc(cx, cy, r, 0.75 * Math.PI, 2.25 * Math.PI);
+      dial.strokeStyle = "#27272a"; dial.lineWidth = 16; dial.lineCap = "round"; dial.stroke();
+
+      dial.beginPath();
+      dial.arc(cx, cy, r, 0.75 * Math.PI, (0.75 + 1.5 * ratio) * Math.PI);
+      dial.strokeStyle = color; dial.lineWidth = 16; dial.lineCap = "round"; dial.stroke();
+    }
+
+    function drawCurve() {
+      curve.clearRect(0, 0, 380, 110);
+      curve.beginPath();
+      history.forEach((v, i) => {
+        const x = (i / (history.length - 1)) * 368 + 6;
+        const y = 100 - (Math.min(v, MAX_W) / MAX_W) * 86;
+        if (i === 0) curve.moveTo(x, y); else curve.lineTo(x, y);
+      });
+      curve.strokeStyle = temp >= 42.5 ? "#ef4444" : "#22c55e";
+      curve.lineWidth = 2.5;
+      curve.stroke();
+    }
+
+    function tick() {
+      if (window.AndroidBattery && !sim) {
+        try {
+          const real = JSON.parse(window.AndroidBattery.getStats());
+          pct = Number(real.pct) || 0;
+          temp = Number(real.tempC) || 0;
+          volt = Number(real.voltageV) || 0;
+          isChargingNative = Boolean(real.isCharging);
+          watts = isChargingNative ? Number((Number(real.watts) || 0).toFixed(1)) : 0;
+          document.getElementById("sourceBadge").textContent =
+            isChargingNative ? `Vivo T4 5G · Live ${Math.round(real.currentMa || 0)} mA` : "Vivo T4 5G · Discharging";
+        } catch (_) {}
+      } else if (sim) {
+        const taper = pct > 85 ? 0.35 : (pct > 75 ? 0.6 : 1);
+        watts = +(Math.max(10, Math.min(MAX_W, (82 + (Math.random() - 0.45) * 12) * taper))).toFixed(1);
+        pct = Math.min(100, +(pct + (watts / 90) * 0.06).toFixed(3));
+        temp = +(Math.min(44.2, temp + (Math.random() - 0.42) * 0.28)).toFixed(1);
+        volt = +(3.85 + (pct / 100) * 0.52).toFixed(2);
+      } else {
+        watts = 0;
+      }
+
+      if (sim || isChargingNative) {
+        maxTemp = Math.max(maxTemp, temp);
+        energyWh += watts / 3600;
+      }
+
+      peak = Math.max(peak, watts);
+      history.push(watts); history.shift();
+
+      const mah = Math.round((pct / 100) * DESIGN_MAH);
+      document.getElementById("wattsVal").textContent = `${watts.toFixed(1)} W`;
+      document.getElementById("pctVal").textContent = `${pct.toFixed(3)}% · ${mah.toLocaleString()} mAh`;
+      document.getElementById("voltVal").textContent = `${volt.toFixed(2)} V`;
+      document.getElementById("tempVal").textContent = `${temp.toFixed(1)} °C`;
+      document.getElementById("peakVal").textContent = `${peak.toFixed(1)} W`;
+      document.getElementById("whVal").textContent = `${energyWh.toFixed(2)} Wh`;
+
+      if (sessionStart) {
+        const s = Math.floor((Date.now() - sessionStart) / 1000);
+        document.getElementById("sessionTimer").textContent =
+          `Session: ${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+      }
+
+      const heatExceeded = document.getElementById("heatWarn").checked && temp >= 42.5;
+      document.getElementById("etaBox").classList.toggle("warn", heatExceeded);
+      document.getElementById("statusLabel").textContent = heatExceeded ? "Thermal Throttle" : (sim || isChargingNative ? "FlashCharge Live" : "Ready");
+      document.getElementById("statusLabel").style.color = heatExceeded ? "#ef4444" : "#22c55e";
+
+      if (heatExceeded && !alertedHeat) { alertedHeat = true; playChime(true); }
+      if (!heatExceeded) alertedHeat = false;
+
+      if ((sim || isChargingNative) && watts > 0) {
+        const remWh = ((100 - pct) / 100) * DESIGN_MAH * 3.85 / 1000;
+        const sec = Math.max(1, Math.round((remWh / watts) * 3600));
+        document.getElementById("etaText").textContent = `${Math.floor(sec / 60)} min ${sec % 60} s`;
+      } else {
+        document.getElementById("etaText").textContent = "-- min -- s";
+      }
+
+      if (targetRing > 0 && pct >= targetRing && !alertedTarget) {
+        alertedTarget = true;
+        playChime(false);
+        document.getElementById("statusLabel").textContent = `Target ${targetRing}% Hit!`;
+      }
+
+      drawDial(); drawCurve();
+    }
+
+    document.getElementById("toggleSim").onclick = (e) => {
+      sim = !sim;
+      if (sim) {
+        sessionStart = Date.now();
+        startPct = pct; maxTemp = temp; energyWh = 0; peak = 0; alertedTarget = false;
+        e.target.textContent = "Stop & Save";
+        e.target.className = "stop";
+      } else {
+        saveSession();
+        sessionStart = null;
+        e.target.textContent = "Simulate 90W";
+        e.target.className = "primary";
+      }
+    };
+
+    document.getElementById("testSound").onclick = () => playChime(false);
+
+    document.querySelectorAll("#ringChips .chip").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll("#ringChips .chip").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        targetRing = Number(btn.dataset.target);
+        alertedTarget = false;
+      };
+    });
+
+    document.getElementById("clearLogs").onclick = () => {
+      localStorage.removeItem(STORAGE_KEY);
+      renderLogs();
+    };
+
+    document.getElementById("exportBtn").onclick = () => {
+      const logs = getLogs();
+      if (!logs.length) return;
+      const csv = "Date,From%,To%,PeakW,MaxTempC,EnergyWh,DurationSec\n" +
+        logs.map(l => `${l.date},${l.fromPct},${l.toPct},${l.peakW},${l.maxTemp},${l.wh},${l.durationSec}`).join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      a.download = "vivo-t4-charging-logs.csv";
+      a.click();
+    };
+
+    if (!window.AndroidBattery && navigator.getBattery) {
+      navigator.getBattery().then(bat => {
+        const sync = () => {
+          if (document.getElementById("liveSync").checked && !sim) {
+            pct = +(bat.level * 100).toFixed(3);
+            document.getElementById("sourceBadge").textContent =
+              `Vivo T4 5G · Browser ${Math.round(bat.level * 100)}%`;
+          }
+        };
+        bat.addEventListener("levelchange", sync);
+        bat.addEventListener("chargingchange", sync);
+        sync();
+      });
+    }
+
+    renderLogs();
+    setInterval(tick, 1000);
+    tick();
+  </script>
+</body>
+</html>
